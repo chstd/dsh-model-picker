@@ -1650,10 +1650,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: {
-        required: ['slots'],
-        optional: ['modelDirectories'],
-      },
+      inject: ['slots'],
       /**
        * Client plugin body: inject the stylesheet once, then register the seat.
        * The style tag is removed with the plugin effect.
