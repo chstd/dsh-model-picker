@@ -856,6 +856,30 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Entry inject face: resolve the model directory for the session this seat
+     * renders in. The composer passes only `locked` down, so the seat cannot
+     * read a session id off its props on every host version; the inject face is
+     * the one channel that always carries the owning session.
+     * @param {object} context - client plugin context.
+     * @param {*} binding - scope binding (or its key).
+     * @returns {{directory: object|null, available: boolean}} seat data.
+     */
+    function seatInject(context, binding) {
+      const sessionId = seatSessionId(binding);
+      const resolution = directoryOf(context, sessionId);
+      let available = true;
+      try {
+        const sessions = context && typeof context.get === 'function' ? context.get('sessions') : null;
+        if (available && sessions && typeof sessions.subagentAddress === 'function' && sessionId !== null) {
+          available = sessions.subagentAddress(sessionId) === undefined;
+        }
+      } catch (error) {
+        available = true;
+      }
+      return { directory: resolution.directory, available };
+    }
+
+    /**
      * Accept only a directory shape the seat can actually drive. The inject face
      * hands over the raw service object, so an unexpected host build degrades to
      * the disabled placeholder instead of throwing inside render.
@@ -886,8 +910,8 @@ window.__ModuleLoader__.load({
      * no single channel carries them on every host:
      * - `props.sessionId` / `props.useSession` — newer hosts put the session
      *   standard props on the seat;
-     * - `props.sessionId` from the entry inject face below, which is the only
-     *   channel that always carries the owning session.
+     * - `props.directory` / `props.available` — the entry inject face below,
+     *   which is the only channel that always carries the owning session.
      * Whichever arrives wins; a missing channel degrades to the disabled
      * placeholder instead of throwing.
      * @param {object} props - slot props.
@@ -896,7 +920,8 @@ window.__ModuleLoader__.load({
     function Picker(props) {
       const useSession = typeof props.useSession === 'function' ? props.useSession : null;
       const subagent = useSession ? useSession((session) => (session ? session.subagent : null)) : null;
-      if (subagent) return null;
+      const unavailable = props.available === false;
+      if (subagent || unavailable) return null;
       return h(PickerBody, {
         sessionId: seatSessionId(props.sessionId),
         locked: props.locked === true,
@@ -1650,7 +1675,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      inject: ['slots', 'modelDirectories'],
       /**
        * Client plugin body: inject the stylesheet once, then register the seat.
        * The style tag is removed with the plugin effect.
@@ -1671,13 +1696,6 @@ window.__ModuleLoader__.load({
         // owning session's scope binding, so the seat resolves its directory on
         // hosts that hand the seat no session props at all. Hosts that do pass
         // `sessionId`/`useSession` keep working through the props path.
-        //
-        // The scope binding is a cordis *fork* of the host's session scope: the
-        // service is resolved lazily on first `ctx.get`, so reading it inside
-        // `inject` would run before the host's own model-selection entry has
-        // registered `modelDirectories`. The seat therefore resolves its
-        // directory during render (see `useDirectory`), and the inject face only
-        // carries the owning session id.
         context.slots.inject(SLOT, () => context.slots.register(
           {
             name: SLOT,
@@ -1686,7 +1704,7 @@ window.__ModuleLoader__.load({
             // same priority, and the lowest priority renders, so the shadow
             // has to declare a negative one.
             priority: -1,
-            inject: (sessionId) => ({ sessionId: seatSessionId(sessionId) }),
+            inject: (sessionId) => seatInject(context, sessionId),
           },
           Picker,
         ));
