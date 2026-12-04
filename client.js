@@ -111,6 +111,9 @@ window.__ModuleLoader__.load({
     /** No-op used wherever a subscription or handler is optional. */
     function noop() {}
 
+    /** No-op unsubscribe, used when the model-directory service is absent. */
+    function noopUnsubscribe() {}
+
     /**
      * Normalize a locale id to the three copy tables.
      * @param {string} id - locale id such as `ru`, `ru-RU` or `zh-Hans`.
@@ -806,35 +809,89 @@ window.__ModuleLoader__.load({
      * @param {string|null} sessionId - owning session.
      * @returns {{directory: object|null, reason: (string|null)}} directory and the reason it is missing.
      */
-    function useDirectory(ctx, sessionId) {
-      return useMemo(() => {
-        if (typeof sessionId !== 'string' || sessionId.length === 0) {
-          return { directory: null, reason: 'no-session' };
-        }
-        let service = null;
-        try {
-          service = ctx && typeof ctx.get === 'function' ? ctx.get('modelDirectories') : null;
-        } catch (error) {
-          service = null;
-        }
-        if (!service) service = (ctx && ctx.modelDirectories) || null;
-        if (!service || typeof service.directoryFor !== 'function') {
-          return { directory: null, reason: 'no-service' };
-        }
-        try {
-          const directory = service.directoryFor(sessionId);
-          if (!directory || !directory.store
-            || typeof directory.store.getSnapshot !== 'function'
-            || typeof directory.store.subscribe !== 'function'
-            || typeof directory.load !== 'function'
-            || typeof directory.select !== 'function') {
-            return { directory: null, reason: 'no-binding' };
-          }
-          return { directory, reason: null };
-        } catch (error) {
+    function directoryOf(ctx, sessionId) {
+      if (typeof sessionId !== 'string' || sessionId.length === 0) {
+        return { directory: null, reason: 'no-session' };
+      }
+      let service = null;
+      try {
+        service = ctx && typeof ctx.get === 'function' ? ctx.get('modelDirectories') : null;
+      } catch (error) {
+        service = null;
+      }
+      if (!service) service = (ctx && ctx.modelDirectories) || null;
+      if (!service || typeof service.directoryFor !== 'function') {
+        return { directory: null, reason: 'no-service' };
+      }
+      try {
+        const directory = service.directoryFor(sessionId);
+        if (!directory || !directory.store
+          || typeof directory.store.getSnapshot !== 'function'
+          || typeof directory.store.subscribe !== 'function'
+          || typeof directory.load !== 'function'
+          || typeof directory.select !== 'function') {
           return { directory: null, reason: 'no-binding' };
         }
-      }, [ctx, sessionId]);
+        return { directory, reason: null };
+      } catch (error) {
+        return { directory: null, reason: 'no-binding' };
+      }
+    }
+
+    function useDirectory(ctx, sessionId) {
+      return useMemo(() => directoryOf(ctx, sessionId), [ctx, sessionId]);
+    }
+
+    /**
+     * Read the session id out of the entry inject argument. A session-scoped
+     * entry receives the scope binding's key, which is the session id; older
+     * hosts hand over the binding object itself, so both shapes are accepted.
+     * @param {*} value - first inject argument.
+     * @returns {string|null} session id, or null when it cannot be read.
+     */
+    function seatSessionId(value) {
+      if (typeof value === 'string') return value;
+      if (value && typeof value.key === 'string') return value.key;
+      return null;
+    }
+
+    /**
+     * Entry inject face: resolve the model directory for the session this seat
+     * renders in. The composer passes only `locked` down, so the seat cannot
+     * read a session id off its props on every host version; the inject face is
+     * the one channel that always carries the owning session.
+     * @param {object} context - client plugin context.
+     * @param {*} binding - scope binding (or its key).
+     * @returns {{directory: object|null, available: boolean}} seat data.
+     */
+    function seatInject(context, binding) {
+      const sessionId = seatSessionId(binding);
+      const resolution = directoryOf(context, sessionId);
+      let available = true;
+      try {
+        const sessions = context && typeof context.get === 'function' ? context.get('sessions') : null;
+        if (available && sessions && typeof sessions.subagentAddress === 'function' && sessionId !== null) {
+          available = sessions.subagentAddress(sessionId) === undefined;
+        }
+      } catch (error) {
+        available = true;
+      }
+      return { directory: resolution.directory, available };
+    }
+
+    /**
+     * Accept only a directory shape the seat can actually drive. The inject face
+     * hands over the raw service object, so an unexpected host build degrades to
+     * the disabled placeholder instead of throwing inside render.
+     * @param {*} value - candidate directory.
+     * @returns {object|null} the directory, or null when it is unusable.
+     */
+    function normalizeDirectory(value) {
+      if (!value || typeof value !== 'object') return null;
+      const store = value.store;
+      if (!store || typeof store.getSnapshot !== 'function' || typeof store.subscribe !== 'function') return null;
+      if (typeof value.load !== 'function' || typeof value.select !== 'function') return null;
+      return value;
     }
 
     /**
@@ -848,33 +905,51 @@ window.__ModuleLoader__.load({
      * Entry point of the seat: an addressed subagent session has no independent
      * model-selection contract, so the picker renders nothing there (the shipped
      * seat does the same). The check sits before any directory resolution.
+     *
+     * The seat takes its session id and its directory from two places, because
+     * no single channel carries them on every host:
+     * - `props.sessionId` / `props.useSession` — newer hosts put the session
+     *   standard props on the seat;
+     * - `props.directory` / `props.available` — the entry inject face below,
+     *   which is the only channel that always carries the owning session.
+     * Whichever arrives wins; a missing channel degrades to the disabled
+     * placeholder instead of throwing.
      * @param {object} props - slot props.
      * @returns {object|null} the picker, or null for a subagent session.
      */
     function Picker(props) {
       const useSession = typeof props.useSession === 'function' ? props.useSession : null;
       const subagent = useSession ? useSession((session) => (session ? session.subagent : null)) : null;
-      if (subagent) return null;
+      const unavailable = props.available === false;
+      if (subagent || unavailable) return null;
       return h(PickerBody, {
-        sessionId: props.sessionId,
+        sessionId: seatSessionId(props.sessionId),
         locked: props.locked === true,
+        directory: normalizeDirectory(props.directory),
       });
     }
 
     /**
      * The trigger and the popover.
-     * @param {object} props - session id and the owner's locked flag.
+     * @param {object} props - session id, the owner's locked flag, and the
+     * directory the entry inject face resolved (when the host supplies one).
      * @returns {object} rendered seat.
      */
     function PickerBody(props) {
       const sessionId = props.sessionId;
       const locked = props.locked;
       const { copy, tag } = useLocaleCopy(activeContext);
-      const resolution = useDirectory(activeContext, sessionId);
-      const directory = resolution.directory;
+      // The inject face is authoritative where it exists; the props path keeps
+      // older and newer hosts working without it.
+      const resolved = useDirectory(activeContext, sessionId);
+      const injected = normalizeDirectory(props.directory);
+      const directory = injected || resolved.directory;
       const store = directory ? directory.store : null;
 
-      const subscribe = useCallback((onChange) => (store ? store.subscribe(onChange) : noop), [store]);
+      const subscribe = useCallback(
+        (onChange) => (store ? store.subscribe(onChange) : noopUnsubscribe),
+        [store],
+      );
       const readSnapshot = useCallback(() => (store ? store.getSnapshot() : EMPTY_STATE), [store]);
       const state = useSyncExternalStore(subscribe, readSnapshot, readSnapshot);
 
@@ -884,7 +959,6 @@ window.__ModuleLoader__.load({
       const [providerChoice, setProviderChoice] = useState(null);
       const [position, setPosition] = useState(null);
       const [selectionError, setSelectionError] = useState(null);
-      const [quietFocus, setQuietFocus] = useState(false);
       const [dragIndex, setDragIndex] = useState(null);
       const [optimistic, setOptimistic] = useState(null);
 
@@ -1047,7 +1121,6 @@ window.__ModuleLoader__.load({
         setOptimistic(null);
         draggingRef.current = false;
         if (restoreFocus) {
-          setQuietFocus(true);
           queueMicrotask(() => {
             const trigger = triggerRef.current;
             if (trigger) trigger.focus({ preventScroll: true });
@@ -1357,7 +1430,7 @@ window.__ModuleLoader__.load({
       const trigger = h('button', {
         ref: triggerRef,
         type: 'button',
-        className: 'dmp-trigger dmp_model_trigger' + (quietFocus ? ' dmp-quiet' : ''),
+        className: 'dmp-trigger dmp_model_trigger',
         disabled,
         title: triggerLabel,
         'aria-label': triggerLabel,
@@ -1365,7 +1438,6 @@ window.__ModuleLoader__.load({
         'aria-expanded': open,
         'aria-busy': busy,
         onClick: toggle,
-        onBlur: () => setQuietFocus(false),
         onKeyDown: (event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
@@ -1620,8 +1692,20 @@ window.__ModuleLoader__.load({
           };
         }, 'dsh-model-picker: styles');
 
+        // The entry inject face is the compatibility channel: it runs with the
+        // owning session's scope binding, so the seat resolves its directory on
+        // hosts that hand the seat no session props at all. Hosts that do pass
+        // `sessionId`/`useSession` keep working through the props path.
         context.slots.inject(SLOT, () => context.slots.register(
-          { name: SLOT },
+          {
+            name: SLOT,
+            // The shipped seat registers this single slot at the default
+            // priority 0. A single slot refuses a second registration at the
+            // same priority, so the shadow has to declare a different one;
+            // the lowest priority renders.
+            priority: 1,
+            inject: (sessionId) => seatInject(context, sessionId),
+          },
           Picker,
         ));
       },
