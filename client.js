@@ -1701,9 +1701,9 @@ window.__ModuleLoader__.load({
             name: SLOT,
             // The shipped seat registers this single slot at the default
             // priority 0. A single slot refuses a second registration at the
-            // same priority, so the shadow has to declare a different one;
-            // the lowest priority renders.
-            priority: 1,
+            // same priority, and the lowest priority renders, so the shadow
+            // has to declare a negative one.
+            priority: -1,
             inject: (sessionId) => seatInject(context, sessionId),
           },
           Picker,
