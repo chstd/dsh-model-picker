@@ -770,6 +770,38 @@ window.__ModuleLoader__.load({
 @media (prefers-reduced-motion: reduce) {
   .dmp-spinner, .dmp-dots span { animation: none; }
 }
+/*
+ * Narrow screens: the two columns stack, because at this width the model
+ * column leaves barely a hundred pixels and every name is cut. The reading
+ * order stays search, providers, models, effort; both lists keep their own
+ * scroll instead of stretching the panel.
+ */
+@media (max-width: 560px) {
+  .dmp-body { flex-direction: column; }
+  .dmp-left {
+    width: auto;
+    flex: none;
+    /* Caption 26px, five 32px rows and the 1px divider, so no row is cut. */
+    max-height: min(187px, 40%);
+    border-right: 0;
+    border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35));
+  }
+  .dmp-right { flex: 1 1 auto; }
+  /*
+   * The list height rarely lands on a whole row, and a row sliced by the
+   * effort footer reads as a bug, so the bottom edge fades instead.
+   */
+  .dmp-models {
+    padding-top: 6px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+  }
+  /*
+   * The provider list is directly above the model list, so a second caption
+   * naming that provider would repeat the row the reader just tapped.
+   */
+  .dmp-right-head { display: none; }
+}
 `;
 
     /**
@@ -945,7 +977,6 @@ window.__ModuleLoader__.load({
       const injected = normalizeDirectory(props.directory);
       const directory = injected || resolved.directory;
       const store = directory ? directory.store : null;
-
       const subscribe = useCallback(
         (onChange) => (store ? store.subscribe(onChange) : noopUnsubscribe),
         [store],
@@ -1102,7 +1133,12 @@ window.__ModuleLoader__.load({
         const margin = 12;
         const gap = 8;
         const width = Math.max(0, Math.min(720, viewportWidth - 32));
-        const height = Math.max(0, Math.min(420, viewportHeight - 96));
+        // Stacked columns need the extra height: the lists sit one below the
+        // other there instead of side by side.
+        const narrow = viewportWidth <= 560;
+        const height = narrow
+          ? Math.max(0, Math.min(560, viewportHeight - 140))
+          : Math.max(0, Math.min(420, viewportHeight - 96));
         const maxLeft = Math.max(margin, viewportWidth - width - margin);
         const left = Math.min(Math.max(margin, rect.right - width), maxLeft);
         // Never flips below the trigger: the top edge is clamped into the viewport.
