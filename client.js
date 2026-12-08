@@ -1711,7 +1711,10 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'modelDirectories'],
+      // `remote.session` is declared required because DSH 0.1.2 exposes the
+      // model directory only to a plugin that asks for it; 0.2.2 has the same
+      // service, so one declaration serves both.
+      inject: ['slots', 'modelDirectories', 'remote.session'],
       /**
        * Client plugin body: inject the stylesheet once, then register the seat.
        * The style tag is removed with the plugin effect.
