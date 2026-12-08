@@ -16,3 +16,6 @@ desktop.ini
 
 # Scratch
 trash/
+
+# Local cross-agent sync notes (project-sync skill); never published
+.project-sync/
