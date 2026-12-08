@@ -58,6 +58,7 @@ window.__ModuleLoader__.load({
         loading: 'Loading…',
         dialogLabel: 'Model and reasoning effort',
         providerCaption: 'Provider',
+        modelCaption: 'Models',
         providerAccount: 'DeepSeek Account',
         providersFailed: 'Some providers failed to load',
         searchPlaceholder: 'Search models',
@@ -76,6 +77,7 @@ window.__ModuleLoader__.load({
         loading: 'Загрузка…',
         dialogLabel: 'Модель и усилие рассуждений',
         providerCaption: 'Провайдер',
+        modelCaption: 'Модели',
         providerAccount: 'DeepSeek Аккаунт',
         providersFailed: 'Часть провайдеров не загрузилась',
         searchPlaceholder: 'Поиск моделей',
@@ -94,6 +96,7 @@ window.__ModuleLoader__.load({
         loading: '加载中…',
         dialogLabel: '模型与推理强度',
         providerCaption: '提供方',
+        modelCaption: '模型',
         providerAccount: 'DeepSeek 账号',
         providersFailed: '部分提供方加载失败',
         searchPlaceholder: '搜索模型',
@@ -476,6 +479,8 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-tertiary, rgba(128,128,128,.9));
 }
 .dmp-group-caption { padding: 6px 7px 2px; }
+/* Shown only where the two columns stack; the wide layout names the provider instead. */
+.dmp-models-caption { display: none; }
 .dmp-providers {
   display: flex;
   flex-direction: column;
@@ -797,10 +802,12 @@ window.__ModuleLoader__.load({
     mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
   }
   /*
-   * The provider list is directly above the model list, so a second caption
-   * naming that provider would repeat the row the reader just tapped.
+   * The provider list is directly above the model list, so the caption naming
+   * that provider would repeat the row the reader just tapped. The list still
+   * needs a heading of its own, and it copies the provider caption's shape.
    */
   .dmp-right-head { display: none; }
+  .dmp-models-caption { display: block; padding-top: 6px; }
 }
 `;
 
@@ -1694,6 +1701,9 @@ window.__ModuleLoader__.load({
             failures.length > 0 ? h('div', { className: 'dmp-warning' }, copy.providersFailed) : null,
           ),
           h('div', { className: 'dmp-right' },
+            // Narrow screens stack the columns, so the provider caption below is
+            // hidden and this one names what the second list holds instead.
+            h('div', { className: 'dmp-caption dmp-models-caption' }, copy.modelCaption),
             // The column caption names the listed provider, so it is shown only
             // while the list really is that provider's catalog slice.
             searching ? null : h('div', { className: 'dmp-right-head' },
