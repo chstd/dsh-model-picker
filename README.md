@@ -20,8 +20,9 @@ To install, hand this link to your DSH agent: `https://github.com/chstd/dsh-mode
 
 ## Status
 
-- Version 1.0.0.
-- Live-verified in DeepSeek Harness 0.2.2-rc.1, web profile.
+- Version 1.1.0.
+- Live-verified in DeepSeek Harness 0.2.2-rc.1, web profile, and in 0.1.2 on Android (Termux).
+- On narrow screens the two columns stack into two rows, each with its own caption and scroll.
 - It replaces the stock composer model control. Removing the plugin restores that control.
 - Installation needs no host restart, only a page refresh.
 
